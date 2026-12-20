@@ -1,0 +1,16 @@
+{
+  "name": "zhihuMinusMinus",
+  "displayName": "知乎--",
+  "htyf": {
+    "type": "app",
+    "entry": "./src/index.tsx",
+    "version": "0.4.14",
+    "appid": "htyfapp0f02b6c6be6d8e015c89bc1377cb3bb9",
+    "name": "知乎",
+    "iconPath": "assets/source-app-icon.png",
+    "rotate": "auto",
+    "appUrlConfig": "https://hongtangyun-1252095557.cos.accelerate.myqcloud.com/assets/testMiniApps/appstore/plugin/zhihu/latest/app.json",
+    "zipUrl": "https://hongtangyun-1252095557.cos.accelerate.myqcloud.com/assets/testMiniApps/appstore/plugin/zhihu/latest/dist.dgz",
+    "projectname": "知乎"
+  }
+}

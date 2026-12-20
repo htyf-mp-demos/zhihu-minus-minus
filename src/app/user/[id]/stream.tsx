@@ -1,0 +1,973 @@
+import { Ionicons } from '@/platform/icons';
+import { FlashList } from '@shopify/flash-list';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { BlurView } from '@/platform/blur';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Stack, useLocalSearchParams, useRouter } from '@/navigation/router';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  ActivityIndicator,
+  Animated,
+  Image,
+  LayoutAnimation,
+  View as NativeView,
+  Platform,
+  Pressable,
+  UIManager,
+  useWindowDimensions,
+} from 'react-native';
+import Reanimated from 'react-native-reanimated';
+import {useHostSafeAreaInsets, useDetailHeaderLayout} from '@/platform/hostInsets';
+import {
+  getMember,
+  getMemberActivities,
+  getMemberRelations,
+} from '@/api/zhihu';
+import { BouncyButton } from '@/components/BouncyButton';
+import { LikeButton } from '@/components/LikeButton';
+import { ShareMenu } from '@/components/ShareMenu';
+import { Text, useThemeColor, View } from '@/components/Themed';
+import { useColorScheme } from '@/components/useColorScheme';
+import { ZhihuContent } from '@/features/rich-content';
+import Colors from '@/constants/Colors';
+import { formatDate } from '@/utils/date';
+
+const StreamItem = forwardRef(
+  (
+    {
+      item,
+      type,
+      isExpanded,
+      onToggle,
+      onShare,
+      isCollapsedHighlighted,
+    }: {
+      item: any;
+      type: 'answer' | 'article' | 'question' | 'pin' | 'video';
+      isExpanded: boolean;
+      onToggle: (id: string, expanded: boolean) => void;
+      onShare: (item: any) => void;
+      isHighlighted: boolean;
+      isCollapsedHighlighted?: boolean;
+    },
+    ref,
+  ) => {
+    const colorScheme = useColorScheme();
+    const router = useRouter();
+    const footerRef = useRef<React.ComponentRef<typeof NativeView>>(null);
+
+    const { useCollectionStore } = require('@/store/useCollectionStore');
+    const { useCollectionAction } = require('@/hooks/useCollectionAction');
+
+    const warningColor = useThemeColor({}, 'warning');
+    const primaryColor = useThemeColor({}, 'primary');
+    const isCollectable = type === 'answer' || type === 'article';
+    const storeCollected = useCollectionStore((state: any) =>
+      item?.id ? state.collectedStatusMap[item.id.toString()] : false,
+    );
+    const isCollected = storeCollected !== undefined ? storeCollected : false;
+    const storeOffset = useCollectionStore((state: any) =>
+      item?.id ? state.collectedCountOffsetMap[item.id.toString()] || 0 : 0,
+    );
+    const displayCount =
+      (item?.favlists_count ??
+        item?.favlistsCount ??
+        item?.favorite_count ??
+        item?.reaction?.statistics?.favorites ??
+        0) + storeOffset;
+    const { toggleCollect } = useCollectionAction();
+
+    useImperativeHandle(ref, () => ({
+      measureFooter: (cb: any) => footerRef.current?.measureInWindow(cb),
+      id: item?.id?.toString() || Math.random().toString(),
+    }));
+
+    const getFullContent = () => {
+      if (!item) return '';
+      if (type === 'pin' && Array.isArray(item.content)) {
+        return item.content
+          .map((c: any) => {
+            if (c.type === 'text') return c.content;
+            if (c.type === 'link_card')
+              return `[链接: ${c.data_draft_title || '查看详情'}]`;
+            return '';
+          })
+          .join('\n')
+          .replace(/<[^>]+>/g, '');
+      }
+      const content = item.content || item.excerpt || '';
+      if (typeof content === 'string') {
+        return content.replace(/<[^>]+>/g, '');
+      }
+      return '';
+    };
+
+    const getExcerpt = () => {
+      if (!item) return '';
+
+      if (type === 'pin') {
+        if (Array.isArray(item.content)) {
+          return item.content
+            .filter((c: any) => c.type === 'text')
+            .map((c: any) => c.content)
+            .join('')
+            .replace(/<[^>]+>/g, '')
+            .substring(0, 100);
+        }
+        if (typeof item.content === 'string') {
+          return item.content.replace(/<[^>]+>/g, '').substring(0, 100);
+        }
+      }
+
+      const content = item.excerpt || item.content || '';
+      if (typeof content === 'string') {
+        return content.replace(/<[^>]+>/g, '').substring(0, 100);
+      }
+      return '';
+    };
+
+    const getTitle = () => {
+      if (type === 'pin') return '发布了想法';
+      if (type === 'video') return item.title || '发布了视频';
+      return item.title || item.question?.title || '未知内容';
+    };
+
+    const handlePress = () => {
+      if (type === 'answer' || type === 'article' || type === 'pin') {
+        onToggle(item.id.toString(), !isExpanded);
+        return;
+      }
+      if (type === 'video') {
+        router.push({
+          pathname: '/video/[id]',
+          params: { id: item.id, title: item.title },
+        } as any);
+      } else {
+        router.push({
+          pathname: `/${type}/[id]`,
+          params: {
+            id: item.id,
+            title: item.title || item.question?.title,
+            questionId: item.question?.id,
+          },
+        } as any);
+      }
+    };
+
+    const fullText = getFullContent();
+    const isLongContent =
+      (type === 'answer' || type === 'article' || type === 'pin') &&
+      (fullText.length > 120 ||
+        (typeof item.content === 'string' &&
+          (item.content.includes('<img') || item.content.includes('<figure'))));
+
+    const _displayTypeForShare =
+      type === 'answer' ? 'answer' : type === 'article' ? 'article' : 'pin';
+
+    return (
+      <BouncyButton
+        onPress={handlePress}
+        style={[
+          {
+            backgroundColor: Colors[colorScheme].backgroundSecondary,
+            borderRadius: 12,
+            borderWidth: 1.5,
+            borderColor: isCollapsedHighlighted ? primaryColor : 'transparent',
+          },
+          isCollapsedHighlighted && {
+            shadowColor: primaryColor,
+            shadowOffset: { width: 0, height: 0 },
+            shadowOpacity: 0.3,
+            shadowRadius: 6,
+            elevation: 5,
+          },
+        ]}
+        className="p-4 mb-2.5 shadow-sm"
+      >
+        <Reanimated.View
+          sharedTransitionTag={`title-${item.question?.id || item.id}`}
+        >
+          <Text
+            className="text-lg font-bold mb-1.5 leading-6 text-foreground dark:text-foreground-dark"
+            numberOfLines={isExpanded ? undefined : 2}
+          >
+            {getTitle()}
+          </Text>
+        </Reanimated.View>
+
+        <View className="bg-transparent mt-1">
+          {!isLongContent ? (
+            <View className="flex-1 bg-transparent">
+              {type === 'answer' || type === 'article' || type === 'pin' ? (
+                <ZhihuContent
+                  objectId={item.id?.toString()}
+                  type={type === 'pin' ? 'pin' : type}
+                  content={
+                    typeof item.content === 'string' ? item.content : undefined
+                  }
+                  contentArray={
+                    type === 'pin' && Array.isArray(item.content)
+                      ? item.content
+                      : undefined
+                  }
+                  useNative={true}
+                />
+              ) : (
+                <Text
+                  type="secondary"
+                  className="text-[17px]"
+                  style={{ lineHeight: 27 }}
+                  numberOfLines={3}
+                >
+                  {getExcerpt()}
+                </Text>
+              )}
+            </View>
+          ) : isExpanded ? (
+            <View className="flex-1 bg-transparent">
+              <ZhihuContent
+                objectId={item.id?.toString()}
+                type={type === 'pin' ? 'pin' : type}
+                content={
+                  typeof item.content === 'string' ? item.content : undefined
+                }
+                contentArray={
+                  type === 'pin' && Array.isArray(item.content)
+                    ? item.content
+                    : undefined
+                }
+                useNative={true}
+              />
+              <Pressable
+                onPress={() => item?.id && onToggle(item.id.toString(), false)}
+                className="flex-row items-center justify-center py-2.5 mt-1 bg-transparent"
+              >
+                <Text
+                  type="primary"
+                  className="text-[13px] font-bold mr-1"
+                  style={{ color: primaryColor }}
+                >
+                  收起
+                  {type === 'answer'
+                    ? '回答'
+                    : type === 'article'
+                      ? '文章'
+                      : '想法'}
+                </Text>
+                <Ionicons name="chevron-up" size={14} color={primaryColor} />
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable
+              onPress={() => item?.id && onToggle(item.id.toString(), true)}
+              style={{ maxHeight: 150, overflow: 'hidden' }}
+              className="flex-1"
+            >
+              <Text
+                type="secondary"
+                className="text-[17px]"
+                style={{ lineHeight: 27 }}
+                numberOfLines={5}
+              >
+                {getExcerpt()}
+              </Text>
+              <Pressable
+                onPress={() => item?.id && onToggle(item.id.toString(), true)}
+                className="absolute inset-x-0 bottom-0 h-24 z-[100]"
+              >
+                <LinearGradient
+                  colors={[
+                    colorScheme === 'dark'
+                      ? 'rgba(30, 30, 34, 0)'
+                      : 'rgba(255, 255, 255, 0)',
+                    colorScheme === 'dark'
+                      ? 'rgba(30, 30, 34, 1)'
+                      : 'rgba(255, 255, 255, 1)',
+                  ]}
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    justifyContent: 'flex-end',
+                    alignItems: 'center',
+                    paddingBottom: 6,
+                  }}
+                >
+                  <Text
+                    type="primary"
+                    className="text-[13px] font-bold"
+                    style={{ color: primaryColor }}
+                  >
+                    展开全文
+                  </Text>
+                </LinearGradient>
+              </Pressable>
+            </Pressable>
+          )}
+        </View>
+
+        <NativeView
+          ref={footerRef}
+          className="flex-row justify-between mt-4 items-center bg-transparent"
+        >
+          {type !== 'question' && type !== 'video' ? (
+            <View className="flex-row items-center bg-transparent">
+              <LikeButton
+                id={item.id}
+                count={
+                  item.voteup_count ??
+                  (type === 'pin'
+                    ? item.reaction_count || item.like_count
+                    : 0) ??
+                  0
+                }
+                voted={item.relationship?.voting || 0}
+                type={
+                  type === 'article'
+                    ? 'articles'
+                    : type === 'pin'
+                      ? 'pins'
+                      : 'answers'
+                }
+                variant="ghost"
+              />
+              <Pressable
+                onPress={() => {
+                  const commentType =
+                    type === 'article'
+                      ? 'article'
+                      : type === 'pin'
+                        ? 'pin'
+                        : 'answer';
+                  router.push(
+                    `/comments/${item.id}?type=${commentType}&count=${item.comment_count || 0}`,
+                  );
+                }}
+                className="flex-row items-center ml-5 bg-transparent py-1"
+              >
+                <Ionicons name="chatbubble-outline" size={16} color="#888" />
+                <Text className="text-[#888] ml-1 text-xs font-semibold">
+                  {item.comment_count > 0 ? item.comment_count : '评论'}
+                </Text>
+              </Pressable>
+              {isCollectable && (
+                <Pressable
+                  onPress={() => toggleCollect(item.id, type, isCollected)}
+                  className="flex-row items-center ml-5 bg-transparent py-1"
+                >
+                  <Ionicons
+                    name={isCollected ? 'star' : 'star-outline'}
+                    size={16}
+                    color={isCollected ? warningColor : '#888'}
+                  />
+                  {displayCount > 0 && (
+                    <Text
+                      className="ml-1 text-xs font-semibold"
+                      style={{ color: isCollected ? warningColor : '#888' }}
+                    >
+                      {displayCount}
+                    </Text>
+                  )}
+                </Pressable>
+              )}
+            </View>
+          ) : (
+            <Text
+              type="secondary"
+              className="text-xs text-tertiary dark:text-tertiary-dark"
+            >
+              {type === 'question'
+                ? `${item.answer_count || 0} 回答 · ${item.follower_count || 0} 关注`
+                : `${item.reaction?.statistics?.like_count || item.voteup_count || 0} 赞同 · ${item.comment_count || 0} 评论`}
+            </Text>
+          )}
+
+          <View className="flex-row items-center bg-transparent ml-auto">
+            <Text
+              type="secondary"
+              className="text-xs text-tertiary dark:text-tertiary-dark mr-3"
+            >
+              {item.updated_time ||
+              item.updated ||
+              item.created_time ||
+              item.created
+                ? formatDate(
+                    item.updated_time ||
+                      item.updated ||
+                      item.created_time ||
+                      item.created,
+                  )
+                : ''}
+            </Text>
+            <BouncyButton
+              onPress={() => onShare(item)}
+              className="p-1 -mr-1 bg-transparent"
+            >
+              <Ionicons name="ellipsis-horizontal" size={18} color="#888" />
+            </BouncyButton>
+          </View>
+        </NativeView>
+      </BouncyButton>
+    );
+  },
+);
+
+export default function UserStreamScreen() {
+  const { id, type, initialId } = useLocalSearchParams<{
+    id: string;
+    type: string;
+    initialId?: string;
+  }>();
+  const router = useRouter();
+  const colorScheme = useColorScheme();
+  const primaryColor = useThemeColor({}, 'primary');
+  const insets = useHostSafeAreaInsets();
+  const detailHeader = useDetailHeaderLayout();
+  const flashListRef = useRef<any>(null);
+  const [hasScrolledToInitial, setHasScrolledToInitial] = useState(false);
+
+  const activeTab = type || 'answers';
+
+  const { height: screenHeight } = useWindowDimensions();
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [isSharing, setIsSharing] = useState(false);
+  const [selectedAnswer, setSelectedAnswer] = useState<any>(null);
+
+  const footerAnim = useRef(new Animated.Value(0)).current;
+  const isFloatingShown = useRef(false);
+  const lastCheckTime = useRef(0);
+  const itemRefs = useRef(new Map<string, any>());
+  const itemLayouts = useRef(new Map<string, { y: number; height: number }>());
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+
+  const [activeItem, setActiveItem] = useState<any>(null);
+  const viewableIdsRef = useRef<string[]>([]);
+  const viewabilityConfig = useRef({
+    viewAreaCoveragePercentThreshold: 20,
+  }).current;
+
+  const onViewableItemsChanged = useRef(({ viewableItems }: any) => {
+    const ids: string[] = [];
+    let firstActive: any = null;
+
+    viewableItems.forEach((v: any) => {
+      if (v.item) {
+        let displayItem = v.item;
+        if (activeTab === 'activities') displayItem = v.item.target || v.item;
+        if (displayItem?.id) {
+          const idStr = displayItem.id.toString();
+          ids.push(idStr);
+          if (!firstActive) {
+            firstActive = displayItem;
+          }
+        }
+      }
+    });
+
+    viewableIdsRef.current = ids;
+    if (firstActive) {
+      setActiveItem(firstActive);
+    }
+  }).current;
+
+  const handleScroll = (event: any) => {
+    const currentY = event.nativeEvent.contentOffset.y;
+    const now = Date.now();
+
+    if (now - lastCheckTime.current > 50) {
+      lastCheckTime.current = now;
+
+      if (activeItem?.id && expandedIds.has(activeItem.id.toString())) {
+        const layout = itemLayouts.current.get(activeItem.id.toString());
+        if (layout) {
+          const headerHeight = 56;
+          const viewportHeight =
+            screenHeight - headerHeight - insets.top - insets.bottom;
+          const footerRelY = layout.y + layout.height - currentY;
+
+          // Footer is visible if its relative Y is within the viewport
+          const isFooterVisible =
+            footerRelY > 50 && footerRelY < viewportHeight - 20;
+          const shouldShow = !isFooterVisible && currentY > 300;
+
+          if (shouldShow !== isFloatingShown.current) {
+            isFloatingShown.current = shouldShow;
+            Animated.spring(footerAnim, {
+              toValue: shouldShow ? 1 : 0,
+              useNativeDriver: true,
+              friction: 10,
+              tension: 50,
+            }).start();
+          }
+        }
+      } else {
+        if (isFloatingShown.current) {
+          isFloatingShown.current = false;
+          Animated.spring(footerAnim, {
+            toValue: 0,
+            useNativeDriver: true,
+            friction: 10,
+            tension: 50,
+          }).start();
+        }
+      }
+    }
+  };
+
+  // 1. Fetch User Profile Details
+  const { data: user } = useQuery({
+    queryKey: ['user-detail', id],
+    queryFn: async () => {
+      try {
+        return await getMember(id as string);
+      } catch (err: any) {
+        if (err.response?.status === 403)
+          return await getMember(
+            id as string,
+            'follower_count,headline,cover_url,description,answer_count,articles_count,question_count,pins_count',
+          );
+        return null;
+      }
+    },
+  });
+
+  // 2. Infinite Query for specific content type stream
+  const {
+    data: streamData,
+    isLoading: streamLoading,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: ['user-stream', id, activeTab],
+    queryFn: async ({ pageParam = 0 }) => {
+      try {
+        const targetId = user?.url_token || id;
+        if (activeTab === 'activities')
+          return await getMemberActivities(targetId, 10, pageParam as number);
+
+        let include = '';
+        if (activeTab === 'answers')
+          include =
+            'data[*].content,data[*].voteup_count,data[*].comment_count,data[*].created_time,data[*].updated_time,data[*].excerpt,data[*].question.title,data[*].relationship.voting,data[*].relationship.is_thanked';
+        else if (activeTab === 'questions')
+          include =
+            'data[*].created,data[*].answer_count,data[*].follower_count,data[*].author,data[*].admin_closed_comment,data[*].relationship.is_following';
+        else if (activeTab === 'articles')
+          include =
+            'data[*].comment_count,data[*].content,data[*].voteup_count,data[*].created,data[*].updated,data[*].title,data[*].excerpt,data[*].relationship.voting';
+        else if (activeTab === 'pins')
+          include =
+            'data[*].content,data[*].reaction_count,data[*].comment_count,data[*].created,data[*].relationship.voting';
+
+        return await getMemberRelations(targetId, activeTab as any, {
+          limit: 10,
+          offset: pageParam as number,
+          include,
+        });
+      } catch (err) {
+        console.error(`获取${activeTab}流失败:`, err);
+        return { data: [], paging: { is_end: true } };
+      }
+    },
+    initialPageParam: 0 as number | string,
+    getNextPageParam: (lastPage) => {
+      if (!lastPage || lastPage.paging?.is_end) return undefined;
+      const match = lastPage.paging?.next?.match(/offset=(\d+)/);
+      return match ? match[1] : undefined;
+    },
+    enabled: user !== undefined,
+  });
+
+  const streamItems = useMemo(
+    () => streamData?.pages.flatMap((page) => page.data || []) || [],
+    [streamData],
+  );
+
+  // Scroll to clicked/initial item if found in loaded stream
+  useEffect(() => {
+    if (initialId && streamItems.length > 0 && !hasScrolledToInitial) {
+      const index = streamItems.findIndex((item) => {
+        const displayItem =
+          activeTab === 'activities' ? item.target || item : item;
+        return displayItem?.id?.toString() === initialId?.toString();
+      });
+      if (index !== -1) {
+        setHasScrolledToInitial(true);
+        setTimeout(() => {
+          flashListRef.current?.scrollToIndex({
+            index,
+            animated: true,
+            viewPosition: 0,
+          });
+        }, 300);
+      }
+    }
+  }, [streamItems, initialId, hasScrolledToInitial, activeTab]);
+
+  const handleToggleExpand = useCallback(
+    (id: string, expanded: boolean) => {
+      if (
+        Platform.OS === 'android' &&
+        UIManager.setLayoutAnimationEnabledExperimental
+      ) {
+        UIManager.setLayoutAnimationEnabledExperimental(true);
+      }
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+
+      setExpandedIds((prev) => {
+        const next = new Set(prev);
+        if (expanded) next.add(id);
+        else next.delete(id);
+        return next;
+      });
+
+      if (!expanded) {
+        setHighlightedId(id);
+        setTimeout(() => {
+          setHighlightedId((current) => (current === id ? null : current));
+        }, 1500);
+
+        // Collapsing: scroll back to the item to prevent losing context
+        setTimeout(() => {
+          const index = streamItems.findIndex((item: any) => {
+            let displayItem = item;
+            if (activeTab === 'activities') displayItem = item.target || item;
+            return displayItem?.id?.toString() === id;
+          });
+          if (index >= 0) {
+            flashListRef.current?.scrollToIndex({
+              index: index,
+              animated: true,
+              viewOffset: insets.top + 56,
+            });
+          }
+        }, 100);
+      }
+    },
+    [streamItems, activeTab, insets.top],
+  );
+
+  const renderItemContent = ({ item }: { item: any; index: number }) => {
+    let displayItem = item as any;
+    if (activeTab === 'activities') displayItem = item.target || item;
+    if (!displayItem || (!displayItem.id && !displayItem.url)) return null;
+
+    let itemType: 'answer' | 'article' | 'question' | 'pin' | 'video' =
+      'answer';
+    const typeStr = displayItem.type;
+    if (typeStr === 'article') itemType = 'article';
+    else if (typeStr === 'question') itemType = 'question';
+    else if (typeStr === 'pin') itemType = 'pin';
+    else if (typeStr === 'zvideo' || typeStr === 'video') itemType = 'video';
+
+    const isHighlighted =
+      initialId && displayItem.id?.toString() === initialId?.toString();
+
+    return (
+      <View
+        className="py-0.5 bg-transparent"
+        style={
+          isHighlighted && {
+            borderLeftWidth: 3,
+            borderLeftColor: primaryColor,
+          }
+        }
+        onLayout={(event) => {
+          const { y, height } = event.nativeEvent.layout;
+          if (displayItem?.id) {
+            itemLayouts.current.set(displayItem.id.toString(), { y, height });
+          }
+        }}
+      >
+        <StreamItem
+          ref={(r) => {
+            displayItem?.id
+              ? itemRefs.current.set(displayItem.id.toString(), r)
+              : itemRefs.current.delete(displayItem.id?.toString() || '');
+          }}
+          item={displayItem}
+          type={itemType}
+          isExpanded={
+            displayItem?.id ? expandedIds.has(displayItem.id.toString()) : false
+          }
+          onToggle={handleToggleExpand}
+          onShare={(ans) => {
+            setSelectedAnswer(ans);
+            setIsSharing(true);
+          }}
+          isHighlighted={!!isHighlighted}
+          isCollapsedHighlighted={
+            displayItem?.id
+              ? highlightedId === displayItem.id.toString()
+              : false
+          }
+        />
+      </View>
+    );
+  };
+
+  const getTypeName = () => {
+    if (activeTab === 'answers') return '回答';
+    if (activeTab === 'articles') return '文章';
+    if (activeTab === 'questions') return '提问';
+    if (activeTab === 'pins') return '想法';
+    return '动态';
+  };
+
+  return (
+    <View
+      type="default"
+      className="flex-1"
+      style={{
+        backgroundColor: Colors[colorScheme].background,
+      }}
+    >
+      <Stack.Screen options={{ headerShown: false }} />
+      {/* 1. Header Bar */}
+      <View
+        className="flex-row items-center px-4 py-3 border-b border-gray-100 dark:border-gray-800"
+        style={{
+          paddingTop: detailHeader.top,
+          paddingRight: detailHeader.paddingRight,
+          backgroundColor: Colors[colorScheme].background,
+        }}
+      >
+        <BouncyButton
+          onPress={() => router.back()}
+          className="p-1 -ml-1 bg-transparent"
+        >
+          <Ionicons
+            name="chevron-back"
+            size={24}
+            color={Colors[colorScheme].text}
+          />
+        </BouncyButton>
+
+        {/* User Mini Profile */}
+        <Pressable
+          onPress={() => router.push(`/user/${user?.url_token || id}`)}
+          className="flex-row items-center ml-2 flex-1 bg-transparent"
+        >
+          <Image
+            source={{
+              uri:
+                user?.avatar_url ||
+                'https://picx.zhimg.com/v2-abed1a8c04702bc9e7ba3d3d82bc7591_l.jpg',
+            }}
+            className="w-8 h-8 rounded-full"
+          />
+          <View className="ml-2 bg-transparent flex-1">
+            <Text className="font-bold text-sm" numberOfLines={1}>
+              {user?.name || '加载中...'}
+            </Text>
+            <Text type="secondary" className="text-[11px]" numberOfLines={1}>
+              {user?.headline || '查看全部个人主页'}
+            </Text>
+          </View>
+        </Pressable>
+
+        {/* Content Type Badge */}
+        <View
+          className="px-2.5 py-1 rounded-full ml-2"
+          style={{ backgroundColor: 'rgba(0,132,255,0.08)' }}
+        >
+          <Text type="primary" className="text-xs font-bold">
+            {getTypeName()}流
+          </Text>
+        </View>
+      </View>
+
+      {/* 2. Content Stream List */}
+      <FlashList
+        ref={flashListRef}
+        onScroll={handleScroll}
+        data={streamItems}
+        {...({ estimatedItemSize: 250 } as any)}
+        keyExtractor={(item: any, index: number) =>
+          `stream-${item.id || ''}-${index}`
+        }
+        renderItem={renderItemContent}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={viewabilityConfig}
+        onEndReached={() => {
+          if (hasNextPage && !isFetchingNextPage) fetchNextPage();
+        }}
+        onEndReachedThreshold={0.5}
+        contentContainerStyle={{ paddingVertical: 10, paddingBottom: 50 }}
+        ListEmptyComponent={
+          streamLoading ? (
+            <ActivityIndicator
+              style={{ marginTop: 100 }}
+              color={primaryColor}
+            />
+          ) : (
+            <Text type="secondary" className="text-center mt-20 text-sm">
+              暂无内容流 喵~
+            </Text>
+          )
+        }
+        ListFooterComponent={
+          isFetchingNextPage ? (
+            <ActivityIndicator style={{ margin: 20 }} color={primaryColor} />
+          ) : streamItems.length > 0 && !hasNextPage ? (
+            <Text type="secondary" className="text-center p-5 text-xs">
+              — 已经到底了喵 —
+            </Text>
+          ) : null
+        }
+      />
+
+      <ShareMenu
+        visible={isSharing}
+        onClose={() => {
+          setIsSharing(false);
+          setSelectedAnswer(null);
+        }}
+        type={
+          selectedAnswer?.type === 'article'
+            ? 'article'
+            : selectedAnswer?.type === 'pin'
+              ? 'pin'
+              : 'answer'
+        }
+        data={
+          selectedAnswer
+            ? {
+                id: selectedAnswer.id,
+                title:
+                  selectedAnswer.title ||
+                  selectedAnswer.question?.title ||
+                  '想法',
+                author: selectedAnswer.author?.name || user?.name,
+                authorHeadline:
+                  selectedAnswer.author?.headline || user?.headline,
+                content: selectedAnswer.excerpt || selectedAnswer.content || '',
+              }
+            : null
+        }
+      />
+
+      <Animated.View
+        className="absolute left-5 right-5 h-[54px] rounded-[27px] overflow-hidden z-[1000] shadow-black/20 shadow-lg elevation-10"
+        style={[
+          {
+            bottom: insets.bottom,
+            transform: [
+              {
+                translateY: footerAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [100, 0],
+                }),
+              },
+            ],
+            opacity: footerAnim,
+          },
+        ]}
+      >
+        <BlurView
+          intensity={95}
+          tint={colorScheme}
+          className="flex-1"
+          style={{
+            backgroundColor:
+              colorScheme === 'dark'
+                ? 'rgba(26,26,26,0.8)'
+                : 'rgba(255,255,255,0.85)',
+          }}
+        >
+          <View className="flex-1 flex-row items-center px-5 justify-between bg-transparent">
+            <View className="flex-row items-center bg-transparent">
+              <LikeButton
+                id={activeItem?.id}
+                count={
+                  activeItem?.reaction?.statistics?.like_count ||
+                  activeItem?.voteup_count ||
+                  activeItem?.reaction_count ||
+                  0
+                }
+                voted={activeItem?.relationship?.voting || 0}
+                type={
+                  activeItem?.type === 'article'
+                    ? 'articles'
+                    : activeItem?.type === 'pin'
+                      ? 'pins'
+                      : 'answers'
+                }
+                variant="ghost"
+              />
+              <Pressable
+                className="flex-row items-center ml-5 bg-transparent"
+                onPress={() => {
+                  const commentType =
+                    activeItem?.type === 'article'
+                      ? 'article'
+                      : activeItem?.type === 'pin'
+                        ? 'pin'
+                        : 'answer';
+                  router.push(
+                    `/comments/${activeItem?.id}?type=${commentType}&count=${activeItem?.comment_count || 0}`,
+                  );
+                }}
+              >
+                <Ionicons
+                  name="chatbubble-outline"
+                  size={20}
+                  color={primaryColor}
+                />
+                <Text
+                  type="primary"
+                  className=" text-sm font-bold"
+                  style={{ color: primaryColor }}
+                >
+                  {activeItem?.comment_count || 0}
+                </Text>
+              </Pressable>
+
+              {activeItem?.id && expandedIds.has(activeItem.id.toString()) && (
+                <Pressable
+                  className="flex-row items-center ml-5 bg-transparent"
+                  onPress={() =>
+                    handleToggleExpand(activeItem.id.toString(), false)
+                  }
+                >
+                  <Ionicons
+                    name="chevron-up-circle-outline"
+                    size={20}
+                    color={primaryColor}
+                  />
+                  <Text
+                    type="primary"
+                    className=" text-sm font-bold"
+                    style={{ color: primaryColor }}
+                  >
+                    收起
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+            <Pressable
+              className="flex-row items-center bg-transparent"
+              onPress={() => {
+                setSelectedAnswer(activeItem);
+                setIsSharing(true);
+              }}
+            >
+              <Ionicons name="share-outline" size={22} color={primaryColor} />
+            </Pressable>
+          </View>
+        </BlurView>
+      </Animated.View>
+    </View>
+  );
+}

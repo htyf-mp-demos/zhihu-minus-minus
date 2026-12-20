@@ -1,0 +1,1003 @@
+import { Ionicons } from '@/platform/icons';
+import { Stack } from '@/navigation/router';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  LayoutAnimation,
+  PanResponder,
+  Platform,
+  Pressable,
+  View as RNView,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  TextInput,
+  UIManager,
+} from 'react-native';
+import {useHostSafeAreaInsets} from '@/platform/hostInsets';
+import { BouncyButton } from '@/components/BouncyButton';
+import { Section, SettingItem } from '@/components/SettingItem';
+import { Text, useThemeColor, View } from '@/components/Themed';
+import { useColorScheme } from '@/components/useColorScheme';
+import Colors from '@/constants/Colors';
+import { type TabKey, useSettingsStore } from '@/store/useSettingsStore';
+
+// 开启 Android 下的 LayoutAnimation
+if (
+  Platform.OS === 'android' &&
+  UIManager.setLayoutAnimationEnabledExperimental
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+export interface ColorPreset {
+  name: string;
+  value: string;
+}
+
+const PRESET_COLORS: ColorPreset[] = [
+  { name: '知乎蓝', value: '#0084ff' },
+  { name: '极客靛', value: '#6366f1' },
+  { name: '薄荷青', value: '#00a896' },
+  { name: '翡翠绿', value: '#10b981' },
+  { name: '落日橙', value: '#f97316' },
+  { name: '樱花粉', value: '#ec4899' },
+  { name: '蜜桃粉', value: '#ff758f' },
+  { name: '玫瑰红', value: '#f43f5e' },
+  { name: '紫罗兰', value: '#8b5cf6' },
+  { name: '静谧灰', value: '#64748b' },
+];
+
+export default function AppearanceSettings() {
+  const insets = useHostSafeAreaInsets();
+  const colorScheme = useColorScheme() ?? 'light';
+  const {
+    fontSizeScale,
+    lineHeightScale,
+    primaryColor,
+    visibleTabs,
+    defaultTab,
+    useWebView,
+    enablePrivateMessaging,
+    enableBrowseHistory,
+    pressOpacity,
+    pressScale,
+    androidFeedbackType,
+    updateSettings,
+    resetSettings,
+    localCityName,
+  } = useSettingsStore();
+
+  const [showAdvancedColor, setShowAdvancedColor] = useState(false);
+
+  const TAB_LABELS: Record<TabKey, string> = {
+    following: '关注',
+    recommend: '推荐',
+    local: localCityName || '同城',
+    hot: '热榜',
+    daily: '日报',
+    publish: '发布',
+    profile: '我的',
+  };
+
+  const tintColor = useThemeColor({}, 'primary');
+  const isDark = colorScheme === 'dark';
+
+  const toggleTab = (tab: TabKey) => {
+    if (visibleTabs.includes(tab)) {
+      if (tab === 'profile') return; // 禁止隐藏“我的”
+      if (visibleTabs.length > 1) {
+        updateSettings({ visibleTabs: visibleTabs.filter((t) => t !== tab) });
+      }
+    } else {
+      updateSettings({ visibleTabs: [...visibleTabs, tab] });
+    }
+  };
+
+  const toggleAdvancedColor = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setShowAdvancedColor(!showAdvancedColor);
+  };
+
+  return (
+    // 使用全局底色（深色模式下为纯黑，浅色模式下为浅灰，凸显卡片感）
+    <RNView
+      style={[
+        styles.container,
+        { backgroundColor: isDark ? '#000000' : '#F2F2F6' },
+      ]}
+    >
+      <Stack.Screen
+        options={{ title: '外观与定制', headerShadowVisible: false }}
+      />
+
+      <ScrollView
+        contentContainerStyle={{
+          padding: 16,
+          paddingBottom: insets.bottom + 40,
+        }}
+      >
+        {/* 1. 字体风格 */}
+        <Section title="字体与排版" colorScheme={colorScheme}>
+          <SettingItem
+            label="字体大小"
+            icon="text-outline"
+            colorScheme={colorScheme}
+          >
+            <View style={styles.row}>
+              <Pressable
+                onPress={() =>
+                  updateSettings({
+                    fontSizeScale: Math.max(0.8, fontSizeScale - 0.1),
+                  })
+                }
+                style={[
+                  styles.smallBtn,
+                  { backgroundColor: Colors[colorScheme].backgroundTertiary },
+                ]}
+              >
+                <Ionicons
+                  name="remove"
+                  size={18}
+                  color={Colors[colorScheme].text}
+                />
+              </Pressable>
+              <Text style={styles.valueText}>{fontSizeScale.toFixed(1)}x</Text>
+              <Pressable
+                onPress={() =>
+                  updateSettings({
+                    fontSizeScale: Math.min(1.5, fontSizeScale + 0.1),
+                  })
+                }
+                style={[
+                  styles.smallBtn,
+                  { backgroundColor: Colors[colorScheme].backgroundTertiary },
+                ]}
+              >
+                <Ionicons
+                  name="add"
+                  size={18}
+                  color={Colors[colorScheme].text}
+                />
+              </Pressable>
+            </View>
+          </SettingItem>
+
+          <SettingItem
+            label="行高比例"
+            icon="reorder-two-outline"
+            colorScheme={colorScheme}
+          >
+            <View style={styles.row}>
+              <Pressable
+                onPress={() =>
+                  updateSettings({
+                    lineHeightScale: Math.max(1.0, lineHeightScale - 0.1),
+                  })
+                }
+                style={[
+                  styles.smallBtn,
+                  { backgroundColor: Colors[colorScheme].backgroundTertiary },
+                ]}
+              >
+                <Ionicons
+                  name="remove"
+                  size={18}
+                  color={Colors[colorScheme].text}
+                />
+              </Pressable>
+              <Text style={styles.valueText}>
+                {lineHeightScale.toFixed(1)}x
+              </Text>
+              <Pressable
+                onPress={() =>
+                  updateSettings({
+                    lineHeightScale: Math.min(2.5, lineHeightScale + 0.1),
+                  })
+                }
+                style={[
+                  styles.smallBtn,
+                  { backgroundColor: Colors[colorScheme].backgroundTertiary },
+                ]}
+              >
+                <Ionicons
+                  name="add"
+                  size={18}
+                  color={Colors[colorScheme].text}
+                />
+              </Pressable>
+            </View>
+          </SettingItem>
+        </Section>
+
+        {/* 2. 主题颜色 */}
+        <Section title="主题颜色" colorScheme={colorScheme}>
+          <RNView style={styles.colorGrid}>
+            {PRESET_COLORS.map((preset) => {
+              const isSelected = primaryColor === preset.value;
+              return (
+                <Pressable
+                  key={preset.value}
+                  onPress={() => updateSettings({ primaryColor: preset.value })}
+                  style={[
+                    styles.colorChip,
+                    {
+                      backgroundColor: Colors[colorScheme].backgroundTertiary,
+                      borderColor: isSelected ? preset.value : 'transparent',
+                    },
+                    isSelected && { borderWidth: 1.5 },
+                  ]}
+                >
+                  <RNView
+                    style={[styles.colorDot, { backgroundColor: preset.value }]}
+                  />
+                  {isSelected && (
+                    <Ionicons
+                      name="checkmark"
+                      size={14}
+                      color={preset.value}
+                      style={{ marginLeft: 2 }}
+                    />
+                  )}
+                </Pressable>
+              );
+            })}
+            <Pressable
+              onPress={() => updateSettings({ primaryColor: '#0084ff' })}
+              style={[
+                styles.colorChip,
+                {
+                  backgroundColor: Colors[colorScheme].backgroundTertiary,
+                  borderColor:
+                    primaryColor === '#0084ff' || !primaryColor
+                      ? '#0084ff'
+                      : 'transparent',
+                },
+              ]}
+            >
+              <Ionicons
+                name="refresh-outline"
+                size={14}
+                color={Colors[colorScheme].textSecondary}
+              />
+              <Text
+                style={[
+                  styles.colorChipText,
+                  { color: Colors[colorScheme].textSecondary },
+                ]}
+              >
+                重置
+              </Text>
+            </Pressable>
+          </RNView>
+
+          <SettingItem
+            label="自定义颜色"
+            icon="color-palette-outline"
+            colorScheme={colorScheme}
+          >
+            <Switch
+              value={showAdvancedColor}
+              onValueChange={toggleAdvancedColor}
+              trackColor={{ true: tintColor }}
+            />
+          </SettingItem>
+
+          {showAdvancedColor && (
+            <ColorPickerSection
+              primaryColor={primaryColor}
+              onColorChange={(color: string) =>
+                updateSettings({ primaryColor: color })
+              }
+            />
+          )}
+        </Section>
+
+        {/* 3. 按压反馈 */}
+        <Section title="交互与反馈" colorScheme={colorScheme}>
+          {Platform.OS === 'android' && (
+            <SettingItem
+              label="反馈类型"
+              icon="hardware-chip-outline"
+              colorScheme={colorScheme}
+            >
+              <View style={styles.row}>
+                <Pressable
+                  onPress={() =>
+                    updateSettings({ androidFeedbackType: 'ripple' })
+                  }
+                  style={[
+                    styles.tabChip,
+                    {
+                      backgroundColor: Colors[colorScheme].backgroundTertiary,
+                      marginRight: 8,
+                    },
+                    androidFeedbackType === 'ripple' && {
+                      backgroundColor: tintColor,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.tabChipText,
+                      androidFeedbackType === 'ripple' && {
+                        color: '#fff',
+                        fontWeight: 'bold',
+                      },
+                    ]}
+                  >
+                    水波纹
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() =>
+                    updateSettings({ androidFeedbackType: 'scale-opacity' })
+                  }
+                  style={[
+                    styles.tabChip,
+                    { backgroundColor: Colors[colorScheme].backgroundTertiary },
+                    androidFeedbackType === 'scale-opacity' && {
+                      backgroundColor: tintColor,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.tabChipText,
+                      androidFeedbackType === 'scale-opacity' && {
+                        color: '#fff',
+                        fontWeight: 'bold',
+                      },
+                    ]}
+                  >
+                    缩放
+                  </Text>
+                </Pressable>
+              </View>
+            </SettingItem>
+          )}
+
+          {(Platform.OS !== 'android' ||
+            androidFeedbackType === 'scale-opacity') && (
+            <>
+              <SettingItem
+                label="按压不透明度"
+                icon="contrast-outline"
+                colorScheme={colorScheme}
+              >
+                <View style={styles.row}>
+                  <Pressable
+                    onPress={() =>
+                      updateSettings({
+                        pressOpacity: Math.max(
+                          0.5,
+                          parseFloat((pressOpacity - 0.05).toFixed(2)),
+                        ),
+                      })
+                    }
+                    style={[
+                      styles.smallBtn,
+                      {
+                        backgroundColor: Colors[colorScheme].backgroundTertiary,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="remove"
+                      size={18}
+                      color={Colors[colorScheme].text}
+                    />
+                  </Pressable>
+                  <Text style={styles.valueText}>
+                    {pressOpacity.toFixed(2)}
+                  </Text>
+                  <Pressable
+                    onPress={() =>
+                      updateSettings({
+                        pressOpacity: Math.min(
+                          1.0,
+                          parseFloat((pressOpacity + 0.05).toFixed(2)),
+                        ),
+                      })
+                    }
+                    style={[
+                      styles.smallBtn,
+                      {
+                        backgroundColor: Colors[colorScheme].backgroundTertiary,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="add"
+                      size={18}
+                      color={Colors[colorScheme].text}
+                    />
+                  </Pressable>
+                </View>
+              </SettingItem>
+              <SettingItem
+                label="按压缩放比例"
+                icon="expand-outline"
+                colorScheme={colorScheme}
+              >
+                <View style={styles.row}>
+                  <Pressable
+                    onPress={() =>
+                      updateSettings({
+                        pressScale: Math.max(
+                          0.88,
+                          parseFloat((pressScale - 0.01).toFixed(2)),
+                        ),
+                      })
+                    }
+                    style={[
+                      styles.smallBtn,
+                      {
+                        backgroundColor: Colors[colorScheme].backgroundTertiary,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="remove"
+                      size={18}
+                      color={Colors[colorScheme].text}
+                    />
+                  </Pressable>
+                  <Text style={styles.valueText}>{pressScale.toFixed(2)}</Text>
+                  <Pressable
+                    onPress={() =>
+                      updateSettings({
+                        pressScale: Math.min(
+                          1.0,
+                          parseFloat((pressScale + 0.01).toFixed(2)),
+                        ),
+                      })
+                    }
+                    style={[
+                      styles.smallBtn,
+                      {
+                        backgroundColor: Colors[colorScheme].backgroundTertiary,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="add"
+                      size={18}
+                      color={Colors[colorScheme].text}
+                    />
+                  </Pressable>
+                </View>
+              </SettingItem>
+            </>
+          )}
+
+          <SettingItem
+            label="实时预览"
+            icon="play-circle-outline"
+            colorScheme={colorScheme}
+          >
+            <BouncyButton hapticFeedback={false} style={[styles.previewBtn]}>
+              <Text style={{ fontSize: 13, fontWeight: 'bold' }}>按我测试</Text>
+            </BouncyButton>
+          </SettingItem>
+        </Section>
+
+        {/* 4. 栏目展示 */}
+        <Section title="底部导航栏 (至少保留一个)" colorScheme={colorScheme}>
+          {(Object.keys(TAB_LABELS) as TabKey[]).map((tab) => (
+            <SettingItem
+              key={tab}
+              label={TAB_LABELS[tab]}
+              icon="layers-outline"
+              colorScheme={colorScheme}
+            >
+              <Switch
+                value={visibleTabs.includes(tab)}
+                onValueChange={() => toggleTab(tab)}
+                trackColor={{ true: tintColor }}
+                disabled={tab === 'profile'}
+              />
+            </SettingItem>
+          ))}
+        </Section>
+
+        {/* 5. 默认落地页 */}
+        <Section title="默认启动页" colorScheme={colorScheme}>
+          <RNView style={styles.tabGrid}>
+            {visibleTabs.map((tab) => (
+              <Pressable
+                key={tab}
+                onPress={() => updateSettings({ defaultTab: tab })}
+                style={[
+                  styles.tabChip,
+                  { backgroundColor: Colors[colorScheme].backgroundTertiary },
+                  defaultTab === tab && { backgroundColor: tintColor },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tabChipText,
+                    defaultTab === tab && { color: '#fff', fontWeight: 'bold' },
+                  ]}
+                >
+                  {TAB_LABELS[tab]}
+                </Text>
+              </Pressable>
+            ))}
+          </RNView>
+        </Section>
+
+        {/* 6. 实验性功能 */}
+        <Section title="实验性功能 (默认关闭)" colorScheme={colorScheme}>
+          <SettingItem
+            label="启用 WebView 渲染"
+            icon="globe-outline"
+            colorScheme={colorScheme}
+          >
+            <Switch
+              value={useWebView}
+              onValueChange={(val) => updateSettings({ useWebView: val })}
+              trackColor={{ true: tintColor }}
+            />
+          </SettingItem>
+          <SettingItem
+            label="启用私信功能 (IM)"
+            icon="chatbubbles-outline"
+            colorScheme={colorScheme}
+          >
+            <Switch
+              value={enablePrivateMessaging}
+              onValueChange={(val) =>
+                updateSettings({ enablePrivateMessaging: val })
+              }
+              trackColor={{ true: tintColor }}
+            />
+          </SettingItem>
+          <SettingItem
+            label="记录浏览历史"
+            icon="time-outline"
+            colorScheme={colorScheme}
+          >
+            <Switch
+              value={enableBrowseHistory}
+              onValueChange={(val) =>
+                updateSettings({ enableBrowseHistory: val })
+              }
+              trackColor={{ true: tintColor }}
+            />
+          </SettingItem>
+        </Section>
+
+        <Pressable
+          onPress={resetSettings}
+          style={[
+            styles.resetBtn,
+            {
+              backgroundColor: isDark
+                ? 'rgba(255,77,79,0.15)'
+                : 'rgba(255,77,79,0.08)',
+            },
+          ]}
+        >
+          <Text
+            style={{
+              color: Colors[colorScheme].danger,
+              fontWeight: '600',
+              fontSize: 16,
+            }}
+          >
+            恢复默认设置
+          </Text>
+        </Pressable>
+      </ScrollView>
+    </RNView>
+  );
+}
+
+// ================= Color Utilities =================
+
+function hexToHsl(hex: string) {
+  let cleanHex = hex.replace('#', '');
+  if (cleanHex.length === 3)
+    cleanHex = cleanHex
+      .split('')
+      .map((x) => x + x)
+      .join('');
+  if (cleanHex.length !== 6) return { h: 211, s: 100, l: 50 };
+  const r = parseInt(cleanHex.substring(0, 2), 16) / 255;
+  const g = parseInt(cleanHex.substring(2, 4), 16) / 255;
+  const b = parseInt(cleanHex.substring(4, 6), 16) / 255;
+
+  const max = Math.max(r, g, b),
+    min = Math.min(r, g, b);
+  let h = 0,
+    s = 0;
+  const l = (max + min) / 2;
+
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r:
+        h = (g - b) / d + (g < b ? 6 : 0);
+        break;
+      case g:
+        h = (b - r) / d + 2;
+        break;
+      case b:
+        h = (r - g) / d + 4;
+        break;
+    }
+    h /= 6;
+  }
+  return {
+    h: Math.round(h * 360),
+    s: Math.round(s * 100),
+    l: Math.round(l * 100),
+  };
+}
+
+function hslToHex(h: number, s: number, l: number) {
+  const sFrac = s / 100,
+    lFrac = l / 100;
+  const c = (1 - Math.abs(2 * lFrac - 1)) * sFrac;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = lFrac - c / 2;
+  let r = 0,
+    g = 0,
+    b = 0;
+  if (0 <= h && h < 60) {
+    r = c;
+    g = x;
+  } else if (60 <= h && h < 120) {
+    r = x;
+    g = c;
+  } else if (120 <= h && h < 180) {
+    g = c;
+    b = x;
+  } else if (180 <= h && h < 240) {
+    g = x;
+    b = c;
+  } else if (240 <= h && h < 300) {
+    r = x;
+    b = c;
+  } else if (300 <= h && h < 360) {
+    r = c;
+    b = x;
+  }
+
+  const toHex = (val: number) => {
+    const s = Math.round((val + m) * 255).toString(16);
+    return s.length === 1 ? `0${s}` : s;
+  };
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+// ================= Custom Sliders =================
+
+function HslSlider({
+  value,
+  min,
+  max,
+  thumbColor,
+  gradientColors,
+  onChange,
+  onComplete,
+}: any) {
+  const [trackWidth, setTrackWidth] = useState(0);
+  const viewRef = useRef<any>(null);
+  const trackWidthRef = useRef(0);
+  const trackPageXRef = useRef(0);
+  const onChangeRef = useRef(onChange);
+  const onCompleteRef = useRef(onComplete);
+  const minRef = useRef(min);
+  const maxRef = useRef(max);
+
+  onChangeRef.current = onChange;
+  onCompleteRef.current = onComplete;
+  minRef.current = min;
+  maxRef.current = max;
+
+  const measureTrack = () => {
+    viewRef.current?.measure(
+      (_x: number, _y: number, width: number, _h: number, pageX: number) => {
+        trackWidthRef.current = width;
+        trackPageXRef.current = pageX;
+        setTrackWidth(width);
+      },
+    );
+  };
+
+  const computeValue = (pageX: number) => {
+    const x = pageX - trackPageXRef.current;
+    const r = Math.max(0, Math.min(1, x / trackWidthRef.current));
+    return Math.round(minRef.current + r * (maxRef.current - minRef.current));
+  };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (evt) =>
+        onChangeRef.current(computeValue(evt.nativeEvent.pageX)),
+      onPanResponderMove: (evt) =>
+        onChangeRef.current(computeValue(evt.nativeEvent.pageX)),
+      onPanResponderRelease: (evt) => {
+        const finalVal = computeValue(evt.nativeEvent.pageX);
+        onChangeRef.current(finalVal);
+        onCompleteRef.current?.(finalVal);
+      },
+    }),
+  ).current;
+
+  const ratio =
+    trackWidth > 0 ? Math.max(0, Math.min(1, (value - min) / (max - min))) : 0;
+
+  return (
+    <RNView
+      ref={viewRef}
+      style={{ height: 32, justifyContent: 'center' }}
+      onLayout={measureTrack}
+      {...panResponder.panHandlers}
+    >
+      <RNView
+        style={{
+          height: 8,
+          borderRadius: 4,
+          overflow: 'hidden',
+          flexDirection: 'row',
+        }}
+      >
+        {gradientColors.map((color: string, i: number) => (
+          <RNView
+            // biome-ignore lint/suspicious/noArrayIndexKey: gradientColors 是固定长度的预设色序,渲染的是无状态色块;色值本身会重复,不能当 key。
+            key={i}
+            style={{ flex: 1, backgroundColor: color }}
+          />
+        ))}
+      </RNView>
+      {trackWidth > 0 && (
+        <RNView
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: ratio * trackWidth - 10,
+            width: 20,
+            height: 20,
+            borderRadius: 10,
+            backgroundColor: thumbColor,
+            borderWidth: 2,
+            borderColor: '#fff',
+            shadowColor: '#000',
+            shadowOpacity: 0.2,
+            shadowRadius: 3,
+            shadowOffset: { width: 0, height: 1 },
+            elevation: 3,
+          }}
+        />
+      )}
+    </RNView>
+  );
+}
+
+function ColorPickerSection({ primaryColor, onColorChange }: any) {
+  const colorScheme = useColorScheme() ?? 'light';
+  const textColor = Colors[colorScheme].text;
+  const borderColor = Colors[colorScheme].border;
+
+  const [hsl, setHsl] = useState(() => hexToHsl(primaryColor || '#0084ff'));
+  const [hexText, setHexText] = useState(primaryColor || '#0084ff');
+
+  useEffect(() => {
+    const target = primaryColor || '#0084ff';
+    setHexText(target);
+    const newHsl = hexToHsl(target);
+    setHsl((current) =>
+      hslToHex(current.h, current.s, current.l).toLowerCase() === target.toLowerCase()
+        ? current
+        : newHsl,
+    );
+  }, [primaryColor]);
+
+  const applyHslLocal = (newHsl: any) => {
+    setHsl(newHsl);
+    setHexText(hslToHex(newHsl.h, newHsl.s, newHsl.l));
+  };
+
+  const applyHslComplete = (newHsl: any) => {
+    setHsl(newHsl);
+    const hex = hslToHex(newHsl.h, newHsl.s, newHsl.l);
+    setHexText(hex);
+    onColorChange(hex);
+  };
+
+  const previewColor = hslToHex(hsl.h, hsl.s, hsl.l);
+  const hueGradient = Array.from(
+    { length: 36 },
+    (_, i) => `hsl(${i * 10}, 100%, 50%)`,
+  );
+  const satGradient = Array.from(
+    { length: 10 },
+    (_, i) => `hsl(${hsl.h}, ${i * 11}%, ${hsl.l}%)`,
+  );
+  const litGradient = Array.from(
+    { length: 10 },
+    (_, i) => `hsl(${hsl.h}, ${hsl.s}%, ${i * 11}%)`,
+  );
+
+  return (
+    <RNView
+      style={{
+        padding: 16,
+        paddingTop: 8,
+        gap: 16,
+        backgroundColor: colorScheme === 'dark' ? '#141415' : '#FAFAFA',
+      }}
+    >
+      <RNView style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <RNView
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            backgroundColor: primaryColor || previewColor,
+            borderWidth: 1,
+            borderColor: borderColor,
+          }}
+        />
+        <TextInput
+          style={[
+            styles.hexInput,
+            {
+              color: textColor,
+              borderColor: borderColor,
+              backgroundColor: Colors[colorScheme].backgroundTertiary,
+            },
+          ]}
+          placeholder="#0084ff"
+          placeholderTextColor="#999"
+          value={hexText}
+          onChangeText={(val) => {
+            const v = val.startsWith('#') ? val : val ? `#${val}` : '#';
+            setHexText(v);
+            if (v.length === 7) {
+              onColorChange(v);
+              setHsl(hexToHsl(v));
+            }
+          }}
+          onBlur={() => {
+            if (hexText.length !== 7) setHexText(primaryColor || '#0084ff');
+          }}
+          maxLength={7}
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
+      </RNView>
+
+      <RNView style={{ gap: 2 }}>
+        <Text style={{ fontSize: 13, fontWeight: '500' }}>
+          色相 (Hue) {hsl.h}°
+        </Text>
+        <HslSlider
+          value={hsl.h}
+          min={0}
+          max={359}
+          thumbColor={previewColor}
+          gradientColors={hueGradient}
+          onChange={(v: any) => applyHslLocal({ ...hsl, h: v })}
+          onComplete={(v: any) => applyHslComplete({ ...hsl, h: v })}
+        />
+      </RNView>
+      <RNView style={{ gap: 2 }}>
+        <Text style={{ fontSize: 13, fontWeight: '500' }}>
+          饱和度 (Saturation) {hsl.s}%
+        </Text>
+        <HslSlider
+          value={hsl.s}
+          min={10}
+          max={100}
+          thumbColor={previewColor}
+          gradientColors={satGradient}
+          onChange={(v: any) => applyHslLocal({ ...hsl, s: v })}
+          onComplete={(v: any) => applyHslComplete({ ...hsl, s: v })}
+        />
+      </RNView>
+      <RNView style={{ gap: 2 }}>
+        <Text style={{ fontSize: 13, fontWeight: '500' }}>
+          亮度 (Lightness) {hsl.l}%
+        </Text>
+        <HslSlider
+          value={hsl.l}
+          min={10}
+          max={90}
+          thumbColor={previewColor}
+          gradientColors={litGradient}
+          onChange={(v: any) => applyHslLocal({ ...hsl, l: v })}
+          onComplete={(v: any) => applyHslComplete({ ...hsl, l: v })}
+        />
+      </RNView>
+    </RNView>
+  );
+}
+
+// ================= Styles =================
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'transparent',
+  },
+  smallBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  valueText: {
+    width: 48,
+    textAlign: 'center',
+    fontSize: 15,
+    fontWeight: 'bold',
+  },
+  colorGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    padding: 16,
+  },
+  colorChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    gap: 6,
+  },
+  colorDot: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+  },
+  colorChipText: {
+    fontSize: 14,
+  },
+  tabGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    padding: 16,
+  },
+  tabChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+  },
+  tabChipText: { fontSize: 14 },
+  previewBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    borderRadius: 16,
+  },
+  resetBtn: {
+    marginTop: 10,
+    padding: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  hexInput: {
+    width: 100,
+    height: 36,
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 14,
+    fontWeight: 'bold',
+    textAlign: 'center',
+  },
+});
+
+
